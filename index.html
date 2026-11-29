@@ -50,13 +50,25 @@
               </div>
             </div>
           </div>
-          <p class="hint">
+          <p class="hint" id="board-hint">
             Клик или перетаскивание — ход. Наведите на фигуру или щёлкните её: справа разложатся
             тактика, стратегия и защита.
           </p>
         </section>
 
         <aside class="side" aria-label="Разбор и партия">
+          <section class="card" id="quiz-card">
+            <div class="quiz-head">
+              <h2>Викторина</h2>
+              <button type="button" id="quiz-toggle" aria-pressed="false">Викторина</button>
+            </div>
+            <p class="note" id="quiz-intro">
+              Отметьте, какие фигуры соперника угрожают выбранной. Пока викторина включена, подсветка
+              разбора и карточка с причинами скрыты.
+            </p>
+            <div id="quiz-panel" hidden></div>
+          </section>
+
           <section class="card">
             <div class="row-buttons">
               <button type="button" id="new-game">Новая партия</button>
@@ -91,12 +103,12 @@
             <p class="note">Тот же альфа-бета поиск, что и разбор. Дебютной книги нет.</p>
           </section>
 
-          <section class="card">
+          <section class="card" id="layers-card">
             <h2>Слои</h2>
             <div class="toggles" id="layers"></div>
           </section>
 
-          <section class="card legend">
+          <section class="card legend" id="legend-card">
             <h2>Как читать доску</h2>
             <ul>
               <li>
