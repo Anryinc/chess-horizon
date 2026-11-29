@@ -256,21 +256,9 @@ h2 {
 }
 
 .piece-svg { width: 100%; height: 100%; display: block; overflow: visible; }
-/* If a mobile engine paints an unset fill with currentColor, black stays dark and white stays light. */
-.piece-svg.is-black { color: #14110f; }
-.piece-svg.is-white { color: #fbf7f0; }
-.piece-svg.is-black [style*="fill:#000"],
-.piece-svg.is-black [fill="#000"],
-.piece-svg.is-black [fill="#000000"] { fill: #14110f; }
-.piece-svg.is-black [style*="fill:#fff"],
-.piece-svg.is-black [fill="#fff"],
-.piece-svg.is-black [fill="#ffffff"] { fill: #fff; }
-.piece-svg.is-white [style*="fill:#fff"],
-.piece-svg.is-white [fill="#fff"],
-.piece-svg.is-white [fill="#ffffff"] { fill: #fbf7f0; }
-.piece-svg.is-white [style*="fill:#000"],
-.piece-svg.is-white [fill="#000"],
-.piece-svg.is-white [fill="#000000"] { fill: #1c140e; }
+/* Fallback only. Explicit fills in the SVG stay as drawn, including eyes and crown jewels. */
+.piece-svg.is-black { color: #000; }
+.piece-svg.is-white { color: #fff; }
 
 .badge {
   z-index: 3;

@@ -1,7 +1,8 @@
 /**
  * Cburnett piece set (Wikimedia Commons, CC BY-SA 3.0).
- * White pieces are light with a dark stroke. Black pieces are filled black,
- * with a light rim added in CSS so they stay distinct on dark and tinted squares.
+ * Fills and strokes are left exactly as drawn. The only markup change is one
+ * HTML needs: XML self-closing tags are expanded, otherwise innerHTML nests
+ * the eye, mane and crown inside the previous path and they never paint.
  */
 import bB from './assets/pieces/bB.svg?raw';
 import bK from './assets/pieces/bK.svg?raw';
@@ -25,32 +26,22 @@ const SET: Record<string, Record<'w' | 'b', string>> = {
   k: { w: wK, b: bK },
 };
 
+const VOID_SHAPE = 'path|circle|rect|ellipse|polygon|polyline|line|use';
+
 function asPiece(raw: string, color: 'w' | 'b'): string {
-  let svg = raw.replace(/<\?xml[\s\S]*?\?>/gi, '').replace(/<!DOCTYPE[\s\S]*?>/gi, '').trim();
-  if (color === 'b') {
-    // Light rim is in the markup. A CSS filter would repaint the whole
-    // glyph cream in mobile WebKit.
-    svg = svg
-      .replace(/stroke:\s*#000000/gi, 'stroke:#f4efe6')
-      .replace(/stroke:\s*#000\b/gi, 'stroke:#f4efe6')
-      .replace(/stroke="#000000"/gi, 'stroke="#f4efe6"')
-      .replace(/stroke="#000"/gi, 'stroke="#f4efe6"');
-  }
+  let svg = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  svg = svg.replace(/<\?xml[\s\S]*?\?>/gi, '').replace(/<!DOCTYPE[\s\S]*?>/gi, '').trim();
+  svg = svg.replace(
+    new RegExp(`<(${VOID_SHAPE})\\b([^>]*?)\\s*/>`, 'gi'),
+    '<$1$2></$1>',
+  );
   svg = svg.replace(/<svg\b([^>]*)>/i, (_match, attrs: string) => {
     const width = /width="([\d.]+)"/.exec(attrs)?.[1] ?? '45';
     const height = /height="([\d.]+)"/.exec(attrs)?.[1] ?? '45';
     let rest = attrs.replace(/\s(?:width|height)="[^"]*"/g, '').replace(/\sclass="[^"]*"/g, '');
-    if (!/\sviewBox=/.test(rest)) rest += ` viewBox="0 0 ${width} ${height}"`;
+    if (!/\sviewBox=/.test(` ${rest}`)) rest += ` viewBox="0 0 ${width} ${height}"`;
     const tone = color === 'b' ? 'is-black' : 'is-white';
     return `<svg class="piece-svg ${tone}"${rest}>`;
-  });
-  // Repeat the fill as a presentation attribute. Some mobile engines ignore
-  // a fill that only lives in a style attribute and paint currentColor instead.
-  svg = svg.replace(/<(path|circle|polygon|ellipse)\b([^>]*?)>/gi, (full, tag: string, attrs: string) => {
-    if (/\sfill=/.test(attrs)) return full;
-    const fill = /fill:\s*(#[0-9a-fA-F]{3,8}|none)/.exec(attrs);
-    if (!fill) return full;
-    return `<${tag}${attrs} fill="${fill[1]}">`;
   });
   return svg;
 }
