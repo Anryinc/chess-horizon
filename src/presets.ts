@@ -1,0 +1,76 @@
+export interface Preset {
+  id: string;
+  name: string;
+  fen: string;
+  focus: string | null;
+}
+
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+export const PRESETS: Preset[] = [
+  { id: 'start', name: 'Начальная позиция', fen: START_FEN, focus: null },
+  {
+    id: 'queen',
+    name: 'Висячий ферзь',
+    fen: '4k3/8/8/3q4/2P5/8/8/4K3 w - - 0 1',
+    focus: 'd5',
+  },
+  {
+    id: 'fork',
+    name: 'Вилка коня',
+    fen: 'r3k3/2N5/8/8/8/8/8/4K3 b - - 0 1',
+    focus: 'a8',
+  },
+  {
+    id: 'pin',
+    name: 'Связка',
+    fen: '4k3/8/8/8/4n3/3P4/8/4R2K b - - 0 1',
+    focus: 'e4',
+  },
+  {
+    id: 'skewer',
+    name: 'Линейный удар',
+    fen: '4q3/8/8/4k3/8/8/8/4R2K b - - 0 1',
+    focus: 'e8',
+  },
+  {
+    id: 'mate',
+    name: 'Мат в один ход',
+    fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
+    focus: 'h5',
+  },
+  {
+    id: 'threat',
+    name: 'Угроза мата',
+    fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 4 4',
+    focus: 'e8',
+  },
+  {
+    id: 'ep',
+    name: 'Взятие на проходе',
+    fen: 'rnbqkbnr/ppp2ppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3',
+    focus: 'e5',
+  },
+  {
+    id: 'castle',
+    name: 'Рокировка',
+    fen: 'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1',
+    focus: 'e1',
+  },
+  {
+    id: 'promo',
+    name: 'Превращение',
+    fen: '4k3/P7/8/8/8/8/8/4K3 w - - 0 1',
+    focus: 'a7',
+  },
+  {
+    id: 'stalemate',
+    name: 'Пат',
+    fen: 'k7/8/1Q6/8/8/8/8/7K b - - 0 1',
+    focus: 'a8',
+  },
+];
+
+export function presetById(id: string | null): Preset {
+  return PRESETS.find((p) => p.id === id) ?? PRESETS[0];
+}
