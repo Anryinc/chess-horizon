@@ -111,6 +111,42 @@ export const PRESETS: Preset[] = [
     fen: '6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1',
     focus: 'g8',
   },
+  {
+    id: 'kids-pawn',
+    name: 'Детям: пешка',
+    fen: '4k3/8/8/8/4p3/2N5/8/4K3 w - - 0 1',
+    focus: 'e4',
+  },
+  {
+    id: 'kids-knight',
+    name: 'Детям: конь',
+    fen: '4k3/8/8/8/3n4/2P5/8/4K1B1 w - - 0 1',
+    focus: 'd4',
+  },
+  {
+    id: 'kids-bishop',
+    name: 'Детям: слон',
+    fen: '4k3/8/8/3b4/2P5/8/8/4K3 w - - 0 1',
+    focus: 'd5',
+  },
+  {
+    id: 'kids-rook',
+    name: 'Детям: ладья',
+    fen: '4k3/8/8/8/8/1N6/8/r3K3 w - - 0 1',
+    focus: 'a1',
+  },
+  {
+    id: 'kids-queen',
+    name: 'Детям: ферзь',
+    fen: '4k3/8/8/3q4/2P5/8/8/4K3 w - - 0 1',
+    focus: 'd5',
+  },
+  {
+    id: 'kids-two',
+    name: 'Детям: два удара',
+    fen: '4k3/8/8/4p3/8/5N2/8/4R2K w - - 0 1',
+    focus: 'e5',
+  },
 ];
 
 /** Tactical positions the quiz can open when the live game has nobody under threat. */
@@ -129,6 +165,16 @@ export const QUIZ_SET: { id: string; target: string }[] = [
   { id: 'mate', target: 'e8' },
   { id: 'threat', target: 'e8' },
   { id: 'backrank', target: 'g8' },
+];
+
+/** Hanging pieces a child can see: one or two pieces attack them right now. */
+export const KIDS_SET: { id: string; target: string }[] = [
+  { id: 'kids-pawn', target: 'e4' },
+  { id: 'kids-knight', target: 'd4' },
+  { id: 'kids-bishop', target: 'd5' },
+  { id: 'kids-rook', target: 'a1' },
+  { id: 'kids-queen', target: 'd5' },
+  { id: 'kids-two', target: 'e5' },
 ];
 
 export function presetById(id: string | null): Preset {
