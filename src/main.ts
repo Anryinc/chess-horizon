@@ -88,6 +88,7 @@ let quizScore = 0;
 let quizStreak = 0;
 let puzzleCursor = 0;
 let preferTarget: string | null = null;
+let lastQuizTarget: string | null = null;
 
 interface QuizRound {
   fen: string;
@@ -322,7 +323,7 @@ function loadPreset(id: string, resetSelect = true): void {
   cursor = 0;
   selected = null;
   focusSq = preset.focus;
-  if (quizOn && preset.focus) preferTarget = preset.focus;
+  if (quizOn && preset.focus && !preferTarget) preferTarget = preset.focus;
   promo = null;
   promoEl.classList.add('hidden');
   renderAll();
@@ -928,7 +929,7 @@ function syncQuiz(): void {
     round = {
       fen,
       horizon,
-      pool: listQuestions(fen, horizon, prefer),
+      pool: listQuestions(fen, horizon, prefer, { avoid: lastQuizTarget }),
       index: 0,
       guesses: new Set(),
       checked: false,
@@ -956,6 +957,7 @@ function renderQuiz(): void {
     quizPanel.append(actions);
     return;
   }
+  lastQuizTarget = q.target;
   quizPanel.append(para('quiz-ask', 'Какие фигуры угрожают этой фигуре?'));
   quizPanel.append(para('quiz-target-name', `${pieceHeading(q.targetType, q.targetColor)} ${q.target}`));
   const note = round.checked
