@@ -72,8 +72,20 @@ export const PRESETS: Preset[] = [
   {
     id: 'discovery',
     name: 'Вскрытая атака',
-    fen: '4k3/8/8/8/8/8/4B3/4R2K w - - 0 1',
+    fen: 'k3q3/8/8/8/8/8/4B3/4R2K w - - 0 1',
     focus: 'e8',
+  },
+  {
+    id: 'bishop',
+    name: 'Висячий слон',
+    fen: '4k3/8/8/3b4/2P5/8/8/4K3 w - - 0 1',
+    focus: 'd5',
+  },
+  {
+    id: 'pawn',
+    name: 'Висячая пешка',
+    fen: '4k3/8/8/8/4p3/2N5/8/4K3 w - - 0 1',
+    focus: 'e4',
   },
   {
     id: 'fork-soon',
@@ -103,18 +115,20 @@ export const PRESETS: Preset[] = [
 
 /** Tactical positions the quiz can open when the live game has nobody under threat. */
 export const QUIZ_SET: { id: string; target: string }[] = [
+  { id: 'queen', target: 'd5' },
   { id: 'fork', target: 'a8' },
+  { id: 'bishop', target: 'd5' },
   { id: 'pin', target: 'e4' },
+  { id: 'pawn', target: 'e4' },
   { id: 'skewer', target: 'e8' },
   { id: 'discovery', target: 'e8' },
   { id: 'fork-soon', target: 'a8' },
   { id: 'fork-two', target: 'a8' },
   { id: 'double', target: 'd5' },
-  { id: 'queen', target: 'd5' },
+  { id: 'ep', target: 'd5' },
   { id: 'mate', target: 'e8' },
   { id: 'threat', target: 'e8' },
   { id: 'backrank', target: 'g8' },
-  { id: 'ep', target: 'd5' },
 ];
 
 export function presetById(id: string | null): Preset {

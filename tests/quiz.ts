@@ -1,4 +1,5 @@
 import { START_FEN } from '../src/engine/position.ts';
+import { PRESETS, QUIZ_SET } from '../src/presets.ts';
 import { gradeGuesses, listQuestions, threatSources } from '../src/quiz/threats.ts';
 
 function assert(cond: unknown, msg: string): void {
@@ -129,9 +130,38 @@ check('начальная позиция без угроз', () => {
 });
 
 check('предпочтительная цель встаёт первой', () => {
-  const list = listQuestions(PIN, 3, 'e8');
-  assert(list[0]?.target === 'e8', list.map((q) => q.target).join());
-  assert(list.some((q) => q.target === 'e4'), 'конь пропал');
+  const list = listQuestions(PIN, 3, 'e4', { rng: () => 0 });
+  assert(list[0]?.target === 'e4', list.map((q) => `${q.target}:${q.targetType}`).join());
+  assert(!list.some((q) => q.target === 'e8'), 'король за связкой стал целью');
+});
+
+check('король не вытесняет тактическую фигуру', () => {
+  const queen = listQuestions(QUEEN, 3, null, { rng: () => 0 });
+  assert(queen[0]?.targetType === 'q' && queen[0].target === 'd5', queen.map((q) => q.targetType).join());
+  assert(!queen.some((q) => q.targetType === 'k'), 'король без шаха');
+
+  const fork = listQuestions(FORK, 3, null, { rng: () => 0 });
+  assert(fork[0]?.targetType === 'r', `первая ${fork[0]?.targetType}`);
+  assert(fork.some((q) => q.target === 'e8' && q.targetType === 'k'), 'шах королю пропал');
+  const again = listQuestions(FORK, 3, null, { avoid: fork[0].target, rng: () => 0 });
+  assert(again[0]?.target !== fork[0]?.target, `повтор ${again[0]?.target}`);
+
+  const mate = listQuestions(SCHOLAR, 2, 'e8', { rng: () => 0 });
+  assert(mate.some((q) => q.target === 'e8'), 'мат не спросил короля');
+});
+
+check('сборник даёт ферзя, ладью, слона, коня и пешку', () => {
+  const types = new Set<string>();
+  for (const item of QUIZ_SET) {
+    const preset = PRESETS.find((p) => p.id === item.id);
+    assert(preset, item.id);
+    const q = listQuestions(preset!.fen, 3, item.target, { rng: () => 0 })[0];
+    assert(q?.target === item.target, `${item.id}: ${q?.target} ${q?.targetType} вместо ${item.target}`);
+    types.add(q.targetType);
+  }
+  for (const type of ['q', 'r', 'b', 'n', 'p']) {
+    assert(types.has(type), `нет цели «${type}», есть ${[...types].join(',')}`);
+  }
 });
 
 check('проверка ответа', () => {

@@ -99,33 +99,42 @@ export function threatSources(fen: string, target: string, horizon: number): Thr
   return sourcesOn(pos, sq, clamp(Math.round(horizon), 1, 6));
 }
 
-export function listQuestions(fen: string, horizon: number, prefer?: string | null): ThreatQuestion[] {
+export interface QuestionOptions {
+  /** Do not open on this square when another candidate exists. */
+  avoid?: string | null;
+  rng?: () => number;
+}
+
+export function listQuestions(
+  fen: string,
+  horizon: number,
+  prefer?: string | null,
+  opts?: QuestionOptions,
+): ThreatQuestion[] {
   const pos = new PositionClass();
   pos.loadFen(fen);
   const depth = clamp(Math.round(horizon), 1, 6);
-  const questions: ThreatQuestion[] = [];
+  const tactical: ThreatQuestion[] = [];
+  const kings: ThreatQuestion[] = [];
   eachSquare((sq) => {
     if (!pos.board[sq]) return;
-    const sources = sourcesOn(pos, sq, depth);
-    if (!sources.length) return;
     const pc = pos.board[sq];
-    questions.push({
-      fen,
-      target: sqName(sq),
-      targetType: LETTER[pType(pc)] || 'p',
-      targetColor: pColor(pc) === WHITE ? 'w' : 'b',
-      sources,
-    });
-  });
-  questions.sort((a, b) => interest(b) - interest(a) || a.target.localeCompare(b.target));
-  if (prefer) {
-    const i = questions.findIndex((q) => q.target === prefer);
-    if (i > 0) {
-      const [q] = questions.splice(i, 1);
-      questions.unshift(q);
+    const raw = sourcesOn(pos, sq, depth);
+    if (!raw.length) return;
+    const type = LETTER[pType(pc)] || 'p';
+    if (type === 'k') {
+      const sources = kingQuizSources(raw);
+      if (!sources.length) return;
+      kings.push(question(fen, sq, pc, sources));
+      return;
     }
-  }
-  return questions;
+    tactical.push(question(fen, sq, pc, raw));
+  });
+  const rng = opts?.rng ?? Math.random;
+  const ordered = [...shuffle(tactical, rng), ...shuffle(kings, rng)];
+  if (prefer) moveToFront(ordered, (q) => q.target === prefer);
+  else if (opts?.avoid) moveToFront(ordered, (q) => q.target !== opts.avoid);
+  return ordered;
 }
 
 export function gradeGuesses(sources: { square: string }[], guesses: Iterable<string>): Grade {
@@ -594,16 +603,45 @@ function attackerTempi(horizon: number, attackerToMove: boolean): number {
   return Math.min(2, n);
 }
 
-function interest(q: ThreatQuestion): number {
-  let score = 0;
-  for (const src of q.sources) {
-    score += KIND_RANK[src.kind] * 8;
-    if (!src.immediate) score += 6;
+function question(fen: string, sq: number, pc: number, sources: ThreatSource[]): ThreatQuestion {
+  return {
+    fen,
+    target: sqName(sq),
+    targetType: LETTER[pType(pc)] || 'p',
+    targetColor: pColor(pc) === WHITE ? 'w' : 'b',
+    sources,
+  };
+}
+
+/** Checkers now, or the mating net. A pin behind the king and a possible check next move are not enough. */
+function kingQuizSources(sources: ThreatSource[]): ThreatSource[] {
+  const mates = sources.filter((s) => s.kind === 'mate');
+  const checks = sources.filter((s) => s.immediate);
+  if (mates.length) {
+    const bySq = new Map<string, ThreatSource>();
+    for (const src of [...checks, ...mates]) bySq.set(src.square, src);
+    return [...bySq.values()].sort((a, b) => a.square.localeCompare(b.square));
   }
-  if (q.sources.length === 2 || q.sources.length === 3) score += 14;
-  if (q.sources.length > 4) score -= 30;
-  score += { q: 8, r: 6, k: 4, b: 3, n: 3, p: 1 }[q.targetType];
-  return score;
+  return checks;
+}
+
+function shuffle<T>(items: T[], rng: () => number): T[] {
+  const out = items.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const swap = out[i];
+    out[i] = out[j];
+    out[j] = swap;
+  }
+  return out;
+}
+
+function moveToFront<T>(items: T[], pick: (item: T) => boolean): void {
+  const i = items.findIndex(pick);
+  if (i > 0) {
+    const [item] = items.splice(i, 1);
+    items.unshift(item);
+  }
 }
 
 function passTurn(pos: Position): Position | null {
