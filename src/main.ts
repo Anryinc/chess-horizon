@@ -2,6 +2,7 @@ import { Chess, type Square } from 'chess.js';
 import type { Analysis, PieceReport, PlayResult } from './types.ts';
 import type { WorkerIn, WorkerOut } from './worker.ts';
 import { pieceSvg } from './pieces.ts';
+import { APP_VERSION } from './version.ts';
 import {
   dangerLevel,
   formatCp,
@@ -315,16 +316,47 @@ function boot(): void {
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') closeAbout();
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
       ev.preventDefault();
       step(-1);
     }
   });
+  wireAbout();
+  registerOffline();
 
   const params = new URLSearchParams(location.search);
   const initial = presetById(params.get('pos'));
   presetEl.value = initial.id;
   loadPreset(initial.id, false);
+}
+
+function wireAbout(): void {
+  const dialog = document.querySelector<HTMLElement>('#about');
+  const version = document.querySelector<HTMLElement>('#about-version');
+  if (!dialog || !version) return;
+  version.textContent = APP_VERSION;
+  const privacy = new URL('privacy.html', new URL(import.meta.env.BASE_URL, window.location.href));
+  document.querySelector<HTMLAnchorElement>('#privacy-link')?.setAttribute('href', privacy.href);
+  document.querySelector('#about-open')?.addEventListener('click', () => {
+    dialog.classList.remove('hidden');
+  });
+  document.querySelector('#about-close')?.addEventListener('click', closeAbout);
+  dialog.addEventListener('click', (ev) => {
+    if (ev.target === dialog) closeAbout();
+  });
+}
+
+function closeAbout(): void {
+  document.querySelector('#about')?.classList.add('hidden');
+}
+
+function registerOffline(): void {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  const scope = new URL(import.meta.env.BASE_URL, window.location.href);
+  navigator.serviceWorker.register(new URL('sw.js', scope), { scope: scope.href }).catch(() => {
+    /* The page still plays from bundled files or the network. */
+  });
 }
 
 function syncSeg(root: HTMLElement, value: string): void {

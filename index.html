@@ -4,12 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light only" />
+    <meta name="theme-color" content="#12100d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Горизонт" />
     <title>Горизонт — шахматы с разбором</title>
     <meta
       name="description"
       content="Партия вдвоём на одной доске и разбор: опасность, защита и выгодные поля на несколько ходов вперёд."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -147,10 +154,35 @@
             <h2>Партия</h2>
             <ol id="moves" class="moves"></ol>
           </section>
+
+          <section class="card" id="about-card">
+            <h2>О приложении</h2>
+            <button type="button" id="about-open">Сведения и лицензии</button>
+          </section>
         </aside>
       </div>
     </div>
 
+    <div id="about" class="promo hidden" role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <div class="promo-card about-card">
+        <h2 id="about-title">О приложении</h2>
+        <p>Шахматный горизонт, версия <span id="about-version"></span>.</p>
+        <p>
+          Фигуры нарисовал Colin M.L. Burnett (Cburnett), лицензия
+          <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.ru" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>.
+          Исходные рисунки:
+          <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>.
+        </p>
+        <p>
+          Правила ходов считает
+          <a href="https://github.com/jhlywa/chess.js" target="_blank" rel="noopener noreferrer">chess.js</a>,
+          лицензия BSD-2-Clause.
+        </p>
+        <p>Разбор, поиск и викторина написаны для этого приложения и считаются на устройстве.</p>
+        <p><a id="privacy-link" href="privacy.html">Политика конфиденциальности</a></p>
+        <button type="button" id="about-close">Закрыть</button>
+      </div>
+    </div>
     <div id="promo" class="promo hidden" role="dialog" aria-modal="true" aria-labelledby="promo-title">
       <div class="promo-card">
         <h2 id="promo-title">Превращение пешки</h2>
