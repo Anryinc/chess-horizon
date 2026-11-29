@@ -1,0 +1,9 @@
+SVG chess pieces by Colin M.L. Burnett (Cburnett).
+
+Source: https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces
+License: Creative Commons Attribution-Share Alike 3.0 Unported
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Files: Chess_klt45, Chess_qlt45, Chess_rlt45, Chess_blt45, Chess_nlt45,
+Chess_plt45, Chess_kdt45, Chess_qdt45, Chess_rdt45, Chess_bdt45,
+Chess_ndt45, Chess_pdt45.
