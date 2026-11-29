@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ChessHorizon" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#12100D</item>
+        <item name="android:navigationBarColor">#12100D</item>
+        <item name="android:windowBackground">#12100D</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
