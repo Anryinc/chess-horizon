@@ -135,7 +135,7 @@ SEE здесь — материальный итог серии взятий н�
 
 ## Фигуры
 
-На доске набор [Cburnett](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) (Colin M.L. Burnett) с Wikimedia Commons, лицензия [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Текст лицензии лежит рядом с файлами в `src/assets/pieces/LICENSE.txt`. Белые фигуры светлые, с тёмным контуром. Чёрные залиты чёрным и получают светлый ободок, поэтому оба цвета различимы на светлой клетке, на тёмной и поверх синей, розовой и янтарной подсветки.
+На доске набор [Cburnett](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) (Colin M.L. Burnett) с Wikimedia Commons, лицензия [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Текст лицензии лежит рядом с файлами в `src/assets/pieces/LICENSE.txt`. Рисунок не перекрашивается: белые фигуры светлые с тёмным контуром и тёмными деталями, чёрные залиты чёрным, а глаз, грива, крест слона и линии короны остаются как в исходном SVG. Поэтому оба цвета различимы и на клетках доски, и поверх цветной подсветки.
 
 ## Ограничения
 
