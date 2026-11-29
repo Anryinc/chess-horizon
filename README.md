@@ -26,7 +26,19 @@ npm run build
 npm run preview
 ```
 
-Локально Vite использует базу `/`. Сборка для GitHub Pages задаёт `VITE_BASE=/chess-horizon/` в `.github/workflows/pages.yml`, чтобы скрипты и воркер открывались с адреса проекта.
+Локально Vite использует базу `/`. Сборка для GitHub Pages задаёт `VITE_BASE=/chess-horizon/` в `.github/workflows/pages.yml`, чтобы скрипты и воркер открывались с адреса проекта. Боевая сборка пишет манифест PWA и service worker: имя «Шахматный горизонт», значки, кэш страниц и скриптов, чтобы партия и разбор открывались без сети. Политика конфиденциальности лежит в `public/privacy.html` и на сайте открывается как `/chess-horizon/privacy.html`.
+
+## Приложение для RuStore
+
+GitHub Pages не отдаёт файл из корня домена `anryinc.github.io`, поэтому Digital Asset Links для TWA там не поставить. Каталог `android/` — обёртка WebView: страницы лежат внутри APK и открываются через `WebViewAssetLoader` с адреса `https://appassets.androidplatform.net/`. Идентификатор `ru.anryinc.chesshorizon`, minSdk 24, targetSdk 35, версия 1.0.0.
+
+Сборка кладёт сайт с базой `./` в `android/app/src/main/assets` и запускает Gradle:
+
+```bash
+npm run android:apk
+```
+
+Нужны JDK 17+ и Android SDK (платформа 35 и build-tools 35). Каталог SDK берётся из `ANDROID_HOME` или `$HOME/android-sdk`. Подпись релиза — файл `android/keystore.properties` (образец лежит рядом) или переменные `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Сам keystore в репозиторий не кладётся. Без ключа release подписывается отладочным ключом, чтобы сборка всё равно ставилась на устройство. Текст карточки магазина — в `docs/rustore.md`.
 
 Готовые позиции для разбора (параметр `pos`): `start`, `queen`, `fork`, `pin`, `bishop`, `pawn`, `skewer`, `mate`, `threat`, `ep`, `castle`, `promo`, `stalemate`, `discovery`, `fork-soon`, `fork-two`, `double`, `backrank`, а для детского уровня — `kids-pawn`, `kids-knight`, `kids-bishop`, `kids-rook`, `kids-queen`, `kids-two`. Например, [связка](http://127.0.0.1:5197/?pos=pin).
 

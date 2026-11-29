@@ -12,6 +12,17 @@ dist
 dist-ssr
 *.local
 
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+android/*.keystore
+android/**/*.jks
+android/**/*.keystore
+android/app/src/main/assets/**
+!android/app/src/main/assets/.gitkeep
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
