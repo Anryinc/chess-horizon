@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Горизонт — шахматы с разбором</title>
+    <meta
+      name="description"
+      content="Партия вдвоём на одной доске и разбор: опасность, защита и выгодные поля на несколько ходов вперёд."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <span class="logo" aria-hidden="true">3</span>
+          <div>
+            <h1>Горизонт</h1>
+            <p>Партия на двоих и разбор каждой фигуры</p>
+          </div>
+        </div>
+        <p id="status" class="status" aria-live="polite">Ход белых</p>
+      </header>
+
+      <div class="layout">
+        <section class="stage" aria-label="Доска">
+          <div class="board-row">
+            <div
+              class="eval"
+              id="eval"
+              title="Оценка позиции в пешках со стороны белых. Белая доля растёт, когда поиск предпочитает белых."
+            >
+              <div class="eval-fill" id="eval-fill"></div>
+              <span id="eval-label">0.00</span>
+            </div>
+            <div class="frame">
+              <div class="ranks" id="ranks"></div>
+              <div class="board-col">
+                <div id="board" class="board" role="grid" aria-label="Шахматная доска"></div>
+                <div class="files" id="files"></div>
+              </div>
+            </div>
+          </div>
+          <p class="hint">
+            Клик или перетаскивание — ход. Наведите на фигуру или щёлкните её: справа разложатся
+            тактика, стратегия и защита.
+          </p>
+        </section>
+
+        <aside class="side" aria-label="Разбор и партия">
+          <section class="card">
+            <div class="row-buttons">
+              <button type="button" id="new-game">Новая партия</button>
+              <button type="button" id="undo">Ход назад</button>
+              <button type="button" id="forward">Ход вперёд</button>
+              <button type="button" id="flip">Перевернуть</button>
+            </div>
+            <label class="field">
+              <span>Позиция</span>
+              <select id="preset"></select>
+            </label>
+          </section>
+
+          <section class="card">
+            <h2>Горизонт расчёта</h2>
+            <div class="seg" id="horizon" role="group" aria-label="Горизонт расчёта"></div>
+            <p class="note" id="horizon-note"></p>
+            <div class="calc" id="calc">Считаю варианты…</div>
+          </section>
+
+          <section class="card">
+            <h2>Соперник</h2>
+            <div class="seg" id="engine" role="group" aria-label="Кто играет движком"></div>
+            <label class="field">
+              <span>Сила движка</span>
+              <select id="strength">
+                <option value="2">Слабый · 2 полухода</option>
+                <option value="3" selected>Обычный · 3 полухода</option>
+                <option value="4">Крепче · 4 полухода</option>
+              </select>
+            </label>
+            <p class="note">Тот же альфа-бета поиск, что и разбор. Дебютной книги нет.</p>
+          </section>
+
+          <section class="card">
+            <h2>Слои</h2>
+            <div class="toggles" id="layers"></div>
+          </section>
+
+          <section class="card legend">
+            <h2>Как читать доску</h2>
+            <ul>
+              <li>
+                <i class="swatch fav"></i>
+                <span><b>Синяя заливка.</b> Поле выгодно занять стороне, которая ходит: поиск видит выигрыш примерно от пешки и выше — взятие, вилку, мат.</span>
+              </li>
+              <li>
+                <i class="swatch bad"></i>
+                <span><b>Розовая заливка.</b> На это поле опасно ходить: в горизонте теряется материал или получается мат.</span>
+              </li>
+              <li>
+                <i class="swatch cede"></i>
+                <span><b>Янтарная штриховка.</b> Поле стоит оставить. Фигура, которой сейчас ходят, под тактическим ударом.</span>
+              </li>
+              <li>
+                <i class="swatch gold"></i>
+                <span><b>Золотая рамка.</b> Лучший ход по поиску: откуда и куда.</span>
+              </li>
+              <li>
+                <i class="swatch ring"></i>
+                <span><b>Кольцо.</b> Опасность фигуры. Красное — высокая тактика, оранжевое — средняя, фиолетовое — мат или шах важнее материала. Число — тактика 0–100, «М» — угроза мата без потери фигуры.</span>
+              </li>
+              <li>
+                <i class="swatch prot"></i>
+                <span><b>Бирюзовая плашка.</b> Защита 0–100. Меньше — хуже размен и слабее прикрытие после вероятных ответов.</span>
+              </li>
+            </ul>
+          </section>
+
+          <section class="card" id="detail">
+            <h2>Оценка фигур</h2>
+            <div id="detail-body"></div>
+          </section>
+
+          <section class="card">
+            <h2>Партия</h2>
+            <ol id="moves" class="moves"></ol>
+          </section>
+        </aside>
+      </div>
+    </div>
+
+    <div id="promo" class="promo hidden" role="dialog" aria-modal="true" aria-labelledby="promo-title">
+      <div class="promo-card">
+        <h2 id="promo-title">Превращение пешки</h2>
+        <div class="promo-pieces" id="promo-pieces"></div>
+      </div>
+    </div>
+    <div id="tip" class="tip hidden" role="tooltip"></div>
+    <div id="ghost" class="ghost hidden"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,854 @@
+import { Chess, type Square } from 'chess.js';
+import type { Analysis, PieceReport, PlayResult } from './types.ts';
+import type { WorkerIn, WorkerOut } from './worker.ts';
+import { pieceSvg } from './pieces.ts';
+import {
+  dangerLevel,
+  formatCp,
+  movesWord,
+  pieceName,
+  protectLevel,
+  sanToRussian,
+  sideName,
+} from './notation.ts';
+import { PRESETS, presetById } from './presets.ts';
+
+interface Hist {
+  san: string;
+  from: string;
+  to: string;
+  promotion?: string;
+  fen: string;
+}
+
+const HORIZONS = [
+  { plies: 2, label: '1 ход', note: '2 полухода: только ближайший ответ.' },
+  { plies: 3, label: '3 полухода', note: 'Ход соперника и ваш ответ. Угрозы в один ход видны полностью.' },
+  { plies: 4, label: '2 хода', note: '4 полухода: полные два хода обеих сторон.' },
+  { plies: 6, label: '3 хода', note: '6 полуходов. Если время выйдет, глубина будет меньше — это написано под кнопками.' },
+];
+
+const LAYERS: { id: Layer; label: string }[] = [
+  { id: 'danger', label: 'Опасность фигур' },
+  { id: 'protection', label: 'Защита' },
+  { id: 'favorable', label: 'Выгодные поля' },
+  { id: 'dangerous', label: 'Опасные поля' },
+];
+
+type Layer = 'danger' | 'protection' | 'favorable' | 'dangerous';
+
+const ENGINE_TIME: Record<number, number> = { 2: 280, 3: 520, 4: 800 };
+
+const boardEl = document.querySelector<HTMLElement>('#board')!;
+const ranksEl = document.querySelector<HTMLElement>('#ranks')!;
+const filesEl = document.querySelector<HTMLElement>('#files')!;
+const statusEl = document.querySelector<HTMLElement>('#status')!;
+const movesEl = document.querySelector<HTMLElement>('#moves')!;
+const detailEl = document.querySelector<HTMLElement>('#detail-body')!;
+const calcEl = document.querySelector<HTMLElement>('#calc')!;
+const tipEl = document.querySelector<HTMLElement>('#tip')!;
+const ghostEl = document.querySelector<HTMLElement>('#ghost')!;
+const promoEl = document.querySelector<HTMLElement>('#promo')!;
+const promoPieces = document.querySelector<HTMLElement>('#promo-pieces')!;
+const presetEl = document.querySelector<HTMLSelectElement>('#preset')!;
+const horizonEl = document.querySelector<HTMLElement>('#horizon')!;
+const horizonNote = document.querySelector<HTMLElement>('#horizon-note')!;
+const engineEl = document.querySelector<HTMLElement>('#engine')!;
+const strengthEl = document.querySelector<HTMLSelectElement>('#strength')!;
+const layersEl = document.querySelector<HTMLElement>('#layers')!;
+const evalFill = document.querySelector<HTMLElement>('#eval-fill')!;
+const evalLabel = document.querySelector<HTMLElement>('#eval-label')!;
+const evalBar = document.querySelector<HTMLElement>('#eval')!;
+
+let startFen = PRESETS[0].fen;
+let line: Hist[] = [];
+let cursor = 0;
+let flipped = false;
+let horizon = 3;
+let engine: 'off' | 'w' | 'b' = 'off';
+let layers: Record<Layer, boolean> = {
+  danger: true,
+  protection: true,
+  favorable: true,
+  dangerous: true,
+};
+let selected: string | null = null;
+let focusSq: string | null = null;
+let hoverSq: string | null = null;
+let analysis: Analysis | null = null;
+let seq = 0;
+let thinking = false;
+let promo: { from: string; to: string; color: 'w' | 'b' } | null = null;
+
+const cells: HTMLElement[] = [];
+
+const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+let workerAlive = true;
+
+worker.onmessage = (ev: MessageEvent<WorkerOut>) => {
+  const msg = ev.data;
+  if (msg.id !== seq) return;
+  if (msg.kind === 'error') {
+    calcEl.classList.remove('busy');
+    calcEl.textContent = `Не удалось посчитать: ${msg.message}`;
+    thinking = false;
+    boardEl.classList.remove('locked');
+    return;
+  }
+  if (msg.kind === 'move') {
+    applyEngine(msg.play);
+    return;
+  }
+  analysis = msg.result;
+  if (msg.kind === 'partial') {
+    calcEl.classList.add('busy');
+    calcEl.textContent = 'Статическая оценка на доске, поиск уточняет тактику…';
+  } else {
+    calcEl.classList.remove('busy');
+    calcEl.textContent = readyText(msg.result);
+  }
+  paintOverlays();
+  renderDetail();
+};
+
+worker.onerror = () => {
+  workerAlive = false;
+  calcEl.textContent = 'Воркер не запустился, считаю в основном потоке.';
+  void runLocal(currentFen(), seq);
+};
+
+function readyText(result: Analysis): string {
+  const depth = result.depthReached;
+  const asked = result.horizon;
+  const cut = depth < asked && result.timedOut
+    ? ` Достигнуто ${depth} из ${asked} полуходов — сработал предел времени.`
+    : result.mateForcedFor && depth < asked
+      ? ' Мат уже доказан, глубже считать не нужно.'
+      : '';
+  return `Поиск готов: ${depth} ${plyWord(depth)}, ${result.nodes.toLocaleString('ru-RU')} узлов, ${result.timeMs} мс.${cut}`;
+}
+
+function plyWord(n: number): string {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return 'полуход';
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return 'полухода';
+  return 'полуходов';
+}
+
+function rebuild(): Chess {
+  const game = new Chess(startFen);
+  for (let i = 0; i < cursor; i++) {
+    const h = line[i];
+    game.move({
+      from: h.from as Square,
+      to: h.to as Square,
+      promotion: h.promotion,
+    });
+  }
+  return game;
+}
+
+function currentFen(): string {
+  return rebuild().fen();
+}
+
+function boot(): void {
+  for (const preset of PRESETS) {
+    const opt = document.createElement('option');
+    opt.value = preset.id;
+    opt.textContent = preset.name;
+    presetEl.append(opt);
+  }
+  for (const h of HORIZONS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = h.label;
+    b.dataset.plies = String(h.plies);
+    b.addEventListener('click', () => {
+      horizon = h.plies;
+      syncSeg(horizonEl, String(horizon));
+      horizonNote.textContent = h.note;
+      kick();
+    });
+    horizonEl.append(b);
+  }
+  syncSeg(horizonEl, String(horizon));
+  horizonNote.textContent = HORIZONS[1].note;
+
+  for (const item of [
+    { id: 'off', label: 'Вдвоём' },
+    { id: 'b', label: 'Движок за чёрных' },
+    { id: 'w', label: 'Движок за белых' },
+  ]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = item.label;
+    b.dataset.id = item.id;
+    b.addEventListener('click', () => {
+      engine = item.id as 'off' | 'w' | 'b';
+      syncEngine();
+      kick();
+    });
+    engineEl.append(b);
+  }
+  syncEngine();
+
+  for (const layer of LAYERS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = layer.label;
+    b.dataset.layer = layer.id;
+    b.setAttribute('aria-pressed', 'true');
+    b.addEventListener('click', () => {
+      layers[layer.id] = !layers[layer.id];
+      b.setAttribute('aria-pressed', layers[layer.id] ? 'true' : 'false');
+      paintOverlays();
+    });
+    layersEl.append(b);
+  }
+
+  for (let i = 0; i < 64; i++) {
+    const sq = document.createElement('div');
+    sq.className = 'sq';
+    sq.setAttribute('role', 'gridcell');
+    sq.innerHTML = `
+      <div class="paint last"></div>
+      <div class="paint favorable"></div>
+      <div class="paint dangerous"></div>
+      <div class="paint cede"></div>
+      <div class="bestframe"></div>
+      <div class="hint-dot"></div>
+      <div class="ring"></div>
+      <div class="piece"></div>
+      <span class="badge danger"></span>
+      <span class="badge prot"></span>
+    `;
+    sq.addEventListener('pointerdown', onPointerDown);
+    sq.addEventListener('pointerenter', onEnter);
+    sq.addEventListener('pointerleave', onLeave);
+    boardEl.append(sq);
+    cells.push(sq);
+  }
+
+  document.querySelector<HTMLButtonElement>('#new-game')!.addEventListener('click', () => {
+    loadPreset(presetEl.value || 'start');
+  });
+  document.querySelector<HTMLButtonElement>('#undo')!.addEventListener('click', () => step(-1));
+  document.querySelector<HTMLButtonElement>('#forward')!.addEventListener('click', () => step(1));
+  document.querySelector<HTMLButtonElement>('#flip')!.addEventListener('click', () => {
+    flipped = !flipped;
+    renderAll();
+  });
+  presetEl.addEventListener('change', () => loadPreset(presetEl.value));
+  strengthEl.addEventListener('change', () => {
+    if (engine !== 'off') kick();
+  });
+
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('keydown', (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+      ev.preventDefault();
+      step(-1);
+    }
+  });
+
+  const params = new URLSearchParams(location.search);
+  const initial = presetById(params.get('pos'));
+  presetEl.value = initial.id;
+  loadPreset(initial.id, false);
+}
+
+function syncSeg(root: HTMLElement, value: string): void {
+  for (const btn of root.querySelectorAll('button')) {
+    const on = (btn.dataset.plies ?? btn.dataset.id) === value;
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+
+function syncEngine(): void {
+  for (const btn of engineEl.querySelectorAll('button')) {
+    btn.setAttribute('aria-pressed', btn.dataset.id === engine ? 'true' : 'false');
+  }
+}
+
+function loadPreset(id: string, resetSelect = true): void {
+  const preset = presetById(id);
+  if (resetSelect) presetEl.value = preset.id;
+  startFen = preset.fen;
+  line = [];
+  cursor = 0;
+  selected = null;
+  focusSq = preset.focus;
+  promo = null;
+  promoEl.classList.add('hidden');
+  renderAll();
+}
+
+function step(dir: number): void {
+  const next = cursor + dir;
+  if (next < 0 || next > line.length) return;
+  cursor = next;
+  selected = null;
+  renderAll();
+}
+
+function renderAll(): void {
+  const game = rebuild();
+  renderCoords();
+  renderPieces(game);
+  renderStatus(game);
+  renderMoves();
+  paintOverlays();
+  renderDetail();
+  kick(game);
+}
+
+function renderCoords(): void {
+  const files = flipped ? 'hgfedcba' : 'abcdefgh';
+  const ranks = flipped ? '12345678' : '87654321';
+  filesEl.replaceChildren();
+  ranksEl.replaceChildren();
+  for (const ch of files) {
+    const s = document.createElement('span');
+    s.textContent = ch;
+    filesEl.append(s);
+  }
+  for (const ch of ranks) {
+    const s = document.createElement('span');
+    s.textContent = ch;
+    ranksEl.append(s);
+  }
+  evalBar.classList.toggle('flipped', flipped);
+}
+
+function sqAt(index: number): string {
+  const row = Math.floor(index / 8);
+  const col = index % 8;
+  const file = flipped ? 7 - col : col;
+  const rank = flipped ? row : 7 - row;
+  return 'abcdefgh'[file] + String(rank + 1);
+}
+
+function renderPieces(game: Chess): void {
+  const last = cursor > 0 ? line[cursor - 1] : null;
+  const legal = selected ? legalTargets(game, selected) : new Set<string>();
+  for (let i = 0; i < 64; i++) {
+    const name = sqAt(i);
+    const cell = cells[i];
+    cell.dataset.sq = name;
+    const file = name.charCodeAt(0) - 97;
+    const rank = name.charCodeAt(1) - 49;
+    cell.classList.toggle('light', (file + rank) % 2 === 1);
+    cell.classList.toggle('dark', (file + rank) % 2 === 0);
+    cell.classList.toggle('selected', selected === name);
+    const piece = game.get(name as Square);
+    const holder = cell.querySelector<HTMLElement>('.piece')!;
+    holder.innerHTML = piece ? pieceSvg(piece.type, piece.color) : '';
+    const who = piece ? `${sideName(piece.color)} ${pieceName(piece.type)}` : 'пусто';
+    cell.setAttribute('aria-label', `${name}, ${who}`);
+    cell.querySelector('.paint.last')!.classList.toggle('on', !!last && (last.from === name || last.to === name));
+    const quiet = legal.has(name) && !game.get(name as Square);
+    const capture = legal.has(name) && !!game.get(name as Square);
+    cell.classList.toggle('quiet-hint', quiet);
+    cell.classList.toggle('capture-hint', capture);
+  }
+}
+
+function legalTargets(game: Chess, from: string): Set<string> {
+  const moves = game.moves({ square: from as Square, verbose: true });
+  return new Set(moves.map((m) => m.to));
+}
+
+function renderStatus(game: Chess): void {
+  let text = 'Ход белых';
+  let tone = '';
+  if (game.isCheckmate()) {
+    text = `Мат. Победа ${game.turn() === 'w' ? 'чёрных' : 'белых'}`;
+    tone = 'bad';
+  } else if (game.isStalemate()) {
+    text = 'Пат. Ничья';
+    tone = 'draw';
+  } else if (game.isThreefoldRepetition()) {
+    text = 'Ничья: троекратное повторение позиции';
+    tone = 'draw';
+  } else if (game.isInsufficientMaterial()) {
+    text = 'Ничья: недостаточно материала';
+    tone = 'draw';
+  } else if (game.isDraw()) {
+    text = 'Ничья: правило пятидесяти ходов';
+    tone = 'draw';
+  } else if (game.isCheck()) {
+    text = `Шах. Ход ${game.turn() === 'w' ? 'белых' : 'чёрных'}`;
+    tone = 'check';
+  } else {
+    text = `Ход ${game.turn() === 'w' ? 'белых' : 'чёрных'}`;
+  }
+  if (thinking) text += ' · движок думает';
+  statusEl.textContent = text;
+  statusEl.className = `status ${tone}`;
+}
+
+function renderMoves(): void {
+  movesEl.replaceChildren();
+  if (!line.length) {
+    const empty = document.createElement('li');
+    empty.textContent = 'Ходов пока нет.';
+    movesEl.append(empty);
+    return;
+  }
+  const rows = Math.ceil(line.length / 2);
+  for (let r = 0; r < rows; r++) {
+    const li = document.createElement('li');
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = String(r + 1);
+    li.append(num);
+    li.append(moveButton(r * 2));
+    li.append(line[r * 2 + 1] ? moveButton(r * 2 + 1) : document.createElement('span'));
+    movesEl.append(li);
+  }
+}
+
+function moveButton(index: number): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = sanToRussian(line[index].san);
+  if (index === cursor - 1) btn.classList.add('current');
+  btn.addEventListener('click', () => {
+    cursor = index + 1;
+    selected = null;
+    renderAll();
+  });
+  return btn;
+}
+
+function paintOverlays(): void {
+  const fresh = analysis && analysis.fen === currentFen();
+  const bySq = new Map<string, PieceReport>();
+  if (fresh && analysis) for (const p of analysis.pieces) bySq.set(p.square, p);
+  for (const cell of cells) {
+    const name = cell.dataset.sq ?? '';
+    const mark = fresh ? analysis!.squares[name] : undefined;
+    const piece = bySq.get(name);
+    cell.querySelector('.favorable')!.classList.toggle('on', !!(layers.favorable && mark && mark.favorable >= 35));
+    cell.querySelector('.dangerous')!.classList.toggle('on', !!(layers.dangerous && mark && mark.dangerous >= 35));
+    cell.querySelector('.cede')!.classList.toggle('on', !!(layers.dangerous && mark && mark.cede >= 48));
+    cell.querySelector('.bestframe')!.classList.toggle('on', !!(layers.favorable && mark?.best));
+
+    const ring = cell.querySelector('.ring')!;
+    const badge = cell.querySelector<HTMLElement>('.badge.danger')!;
+    const prot = cell.querySelector<HTMLElement>('.badge.prot')!;
+    ring.className = 'ring';
+    badge.className = 'badge danger';
+    prot.className = 'badge prot';
+    if (layers.danger && piece && (piece.tactical >= 12 || piece.strategic >= 45)) {
+      const mateish = piece.strategic >= 50 && piece.strategic > piece.tactical;
+      const level = mateish ? 'mate' : piece.tactical >= 60 ? 'high' : piece.tactical >= 25 ? 'mid' : 'low';
+      ring.classList.add('on', level);
+      if (piece.tactical >= 15) {
+        badge.textContent = String(piece.tactical);
+        badge.classList.add('on');
+      } else if (piece.strategic >= 70) {
+        badge.textContent = 'М';
+        badge.classList.add('on', 'mate');
+      }
+    }
+    if (layers.protection && piece && (piece.attackers.length > 0 || piece.protection < 90)) {
+      prot.textContent = String(piece.protection);
+      prot.classList.add('on');
+      if (piece.protection < 40) prot.classList.add('weak');
+      else if (piece.protection < 75) prot.classList.add('mid');
+    }
+  }
+  if (fresh && analysis) {
+    const pct = winPercent(analysis.evalCp);
+    const whiteShare = flipped ? 100 - pct : pct;
+    evalFill.style.setProperty('--white', `${whiteShare}%`);
+    evalLabel.textContent = analysis.mateForcedFor
+      ? `мат ${analysis.mateInMoves}`
+      : formatCp(analysis.evalCp);
+  }
+}
+
+function winPercent(cp: number): number {
+  const x = Math.max(-1200, Math.min(1200, cp));
+  return 100 / (1 + Math.exp(-x / 280));
+}
+
+function renderDetail(): void {
+  const game = rebuild();
+  const fresh = analysis && analysis.fen === game.fen();
+  const sq = focusSq ?? hoverSq;
+  const piece = fresh && sq ? analysis!.pieces.find((p) => p.square === sq) : undefined;
+  detailEl.replaceChildren();
+  if (!fresh || !analysis) {
+    detailEl.textContent = 'Разбор появится, как только поиск вернёт позицию.';
+    return;
+  }
+  if (analysis.mateForcedFor) {
+    detailEl.append(banner(
+      `Форсированный мат в ${analysis.mateInMoves} ${movesWord(analysis.mateInMoves ?? 1)}. Побеждают ${sideName(analysis.mateForcedFor)}.`,
+      'forced',
+    ));
+  } else if (analysis.mateThreatFor) {
+    detailEl.append(banner(
+      `Угроза мата в ${analysis.mateThreatInMoves} ${movesWord(analysis.mateThreatInMoves ?? 1)} против ${sideName(analysis.mateThreatFor)}. Если не ответить, соперник матует внутри горизонта.`,
+      'threat',
+    ));
+  } else if (analysis.inCheck) {
+    detailEl.append(banner('Шах. Поиск уже учитывает обязательный ответ.', 'check'));
+  }
+
+  const head = document.createElement('p');
+  head.className = 'note';
+  const pv = pvRussian(game.fen(), analysis.pvUci);
+  head.textContent = `Оценка ${formatCp(analysis.evalCp)} (белые). Лучший ход: ${pv[0] ?? '—'}. Линия: ${pv.join(' ') || '—'}.`;
+  detailEl.append(head);
+
+  if (!piece) {
+    const intro = document.createElement('p');
+    intro.textContent =
+      'Тактика — некомпенсированная потеря фигуры внутри горизонта, от 0 до 100. Стратегия — мат и форсированная потеря. Защита — число атакующих и защитников, выгодность размена (SEE) и устойчивость после главного варианта.';
+    detailEl.append(intro);
+    const list = document.createElement('ul');
+    list.className = 'threat-list';
+    const ranked = analysis.pieces
+      .slice()
+      .sort((a, b) => Math.max(b.tactical, b.strategic) - Math.max(a.tactical, a.strategic))
+      .slice(0, 4);
+    for (const item of ranked) {
+      if (Math.max(item.tactical, item.strategic) < 12 && item.protection > 85) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.innerHTML = `<span>${pieceName(item.type)} ${item.square}, ${sideName(item.color)}</span><span>${item.tactical} / ${item.strategic} / ${item.protection}</span>`;
+      b.addEventListener('click', () => {
+        focusSq = item.square;
+        renderDetail();
+      });
+      const li = document.createElement('li');
+      li.append(b);
+      list.append(li);
+    }
+    if (!list.childElementCount) {
+      const calm = document.createElement('p');
+      calm.textContent = 'В горизонте нет острой тактики: фигуры не висят, мата не видно.';
+      detailEl.append(calm);
+    } else {
+      const cap = document.createElement('p');
+      cap.className = 'kicker';
+      cap.textContent = 'Острее всего · тактика / стратегия / защита';
+      detailEl.append(cap, list);
+    }
+    return;
+  }
+
+  const title = document.createElement('p');
+  title.innerHTML = `<b>${cap(pieceName(piece.type))} ${piece.square}</b> · ${sideName(piece.color)}`;
+  detailEl.append(title);
+  detailEl.append(meters(piece));
+  detailEl.append(reasonBlock('Тактика', piece.reasonsTactical));
+  detailEl.append(reasonBlock('Стратегия', piece.reasonsStrategic));
+  detailEl.append(reasonBlock('Защита', piece.reasonsProtection));
+  const see = document.createElement('p');
+  see.className = 'note';
+  see.textContent = piece.searched
+    ? `Поиск по фигуре завершён. SEE для атакующего: ${piece.seeCp} сп. Потеря по поиску: ${piece.searchLossCp} сп.`
+    : `Цифра пока от SEE (${piece.seeCp} сп), отдельный поиск ещё не подтвердил линию.`;
+  detailEl.append(see);
+}
+
+function banner(text: string, kind: string): HTMLElement {
+  const el = document.createElement('div');
+  el.className = `banner ${kind}`;
+  el.textContent = text;
+  return el;
+}
+
+function meters(piece: PieceReport): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'meters';
+  wrap.append(
+    meter('Тактическая опасность', piece.tactical, dangerLevel(piece.tactical), 'tac'),
+    meter('Стратегическая опасность', piece.strategic, dangerLevel(piece.strategic), 'str'),
+    meter('Защита', piece.protection, protectLevel(piece.protection), 'pro'),
+  );
+  return wrap;
+}
+
+function meter(label: string, value: number, word: string, kind: string): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'meter';
+  box.innerHTML = `<span><b>${label}</b><b>${value} · ${word}</b></span><div class="bar ${kind}"><i style="width:${value}%"></i></div>`;
+  return box;
+}
+
+function reasonBlock(title: string, items: string[]): HTMLElement {
+  const wrap = document.createElement('div');
+  const h = document.createElement('p');
+  h.className = 'kicker';
+  h.textContent = title;
+  const ul = document.createElement('ul');
+  ul.className = 'reasons';
+  for (const item of items) {
+    const li = document.createElement('li');
+    li.textContent = item;
+    ul.append(li);
+  }
+  wrap.append(h, ul);
+  return wrap;
+}
+
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function pvRussian(fen: string, ucis: string[]): string[] {
+  const game = new Chess(fen);
+  const out: string[] = [];
+  for (const uci of ucis) {
+    const mv = game.move({
+      from: uci.slice(0, 2) as Square,
+      to: uci.slice(2, 4) as Square,
+      promotion: uci[4],
+    });
+    if (!mv) break;
+    out.push(sanToRussian(mv.san));
+  }
+  return out;
+}
+
+function kick(game = rebuild()): void {
+  seq += 1;
+  const id = seq;
+  const fen = game.fen();
+  thinking = false;
+  boardEl.classList.remove('locked');
+  if (engineShouldMove(game)) {
+    thinking = true;
+    boardEl.classList.add('locked');
+    renderStatus(game);
+    calcEl.classList.add('busy');
+    calcEl.textContent = 'Движок выбирает ход…';
+    const depth = Number(strengthEl.value) || 3;
+    post({ id, kind: 'play', fen, depth, timeMs: ENGINE_TIME[depth] ?? 500 });
+    return;
+  }
+  calcEl.classList.add('busy');
+  calcEl.textContent = 'Считаю варианты…';
+  post({ id, kind: 'analyze', fen, horizon });
+}
+
+function engineShouldMove(game: Chess): boolean {
+  if (engine === 'off' || cursor !== line.length || game.isGameOver()) return false;
+  return game.turn() === engine;
+}
+
+function post(msg: WorkerIn): void {
+  if (!workerAlive) {
+    void runLocal(msg.kind === 'analyze' ? msg.fen : msg.fen, msg.id, msg);
+    return;
+  }
+  worker.postMessage(msg);
+}
+
+async function runLocal(fen: string, id: number, msg?: WorkerIn): Promise<void> {
+  const mod = await import('./engine/analyze.ts');
+  if (id !== seq) return;
+  try {
+    if (msg?.kind === 'play') {
+      const play = mod.chooseMove(fen, msg.depth, msg.timeMs);
+      if (id !== seq) return;
+      applyEngine(play);
+      return;
+    }
+    const partial = mod.analyzeFen(fen, horizon, false);
+    if (id !== seq) return;
+    analysis = partial;
+    paintOverlays();
+    renderDetail();
+    const full = mod.analyzeFen(fen, horizon, true);
+    if (id !== seq) return;
+    analysis = full;
+    calcEl.classList.remove('busy');
+    calcEl.textContent = readyText(full);
+    paintOverlays();
+    renderDetail();
+  } catch (err) {
+    calcEl.classList.remove('busy');
+    calcEl.textContent = `Не удалось посчитать: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+function applyEngine(play: PlayResult): void {
+  thinking = false;
+  boardEl.classList.remove('locked');
+  if (!play.uci) {
+    kick();
+    return;
+  }
+  commit(play.uci.slice(0, 2), play.uci.slice(2, 4), play.uci[4]);
+}
+
+function onPointerDown(ev: PointerEvent): void {
+  if (promo || thinking) return;
+  const cell = (ev.currentTarget as HTMLElement);
+  const sq = cell.dataset.sq;
+  if (!sq) return;
+  const game = rebuild();
+  const piece = game.get(sq as Square);
+  if (selected && legalTargets(game, selected).has(sq)) {
+    tryMove(selected, sq);
+    return;
+  }
+  if (!piece && selected && !game.isGameOver()) return;
+  if (!piece || piece.color !== game.turn() || game.isGameOver()) {
+    selected = null;
+    focusSq = piece ? sq : focusSq;
+    renderPieces(game);
+    renderDetail();
+    return;
+  }
+  selected = sq;
+  focusSq = sq;
+  renderPieces(game);
+  renderDetail();
+  try {
+    cell.setPointerCapture?.(ev.pointerId);
+  } catch {
+    /* Синтетический указатель или жест уже отпущен. */
+  }
+  ghostEl.innerHTML = pieceSvg(piece.type, piece.color);
+  ghostEl.style.left = `${ev.clientX}px`;
+  ghostEl.style.top = `${ev.clientY}px`;
+  ghostEl.dataset.from = sq;
+  ghostEl.dataset.x = String(ev.clientX);
+  ghostEl.dataset.y = String(ev.clientY);
+  ghostEl.dataset.moved = '0';
+  ghostEl.classList.add('hidden');
+}
+
+function onPointerMove(ev: PointerEvent): void {
+  if (!ghostEl.dataset.from) return;
+  const dx = ev.clientX - Number(ghostEl.dataset.x);
+  const dy = ev.clientY - Number(ghostEl.dataset.y);
+  if (Math.hypot(dx, dy) > 6) {
+    ghostEl.dataset.moved = '1';
+    ghostEl.classList.remove('hidden');
+  }
+  ghostEl.style.left = `${ev.clientX}px`;
+  ghostEl.style.top = `${ev.clientY}px`;
+}
+
+function onPointerUp(ev: PointerEvent): void {
+  if (!ghostEl.dataset.from) return;
+  const from = ghostEl.dataset.from;
+  const moved = ghostEl.dataset.moved === '1';
+  ghostEl.dataset.from = '';
+  ghostEl.classList.add('hidden');
+  if (!moved) return;
+  const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('.sq');
+  const to = target?.dataset.sq;
+  if (to) tryMove(from, to);
+}
+
+function onEnter(ev: PointerEvent): void {
+  const sq = (ev.currentTarget as HTMLElement).dataset.sq ?? null;
+  hoverSq = sq;
+  showTip(ev, sq);
+  if (!focusSq) renderDetail();
+}
+
+function onLeave(): void {
+  hoverSq = null;
+  tipEl.classList.add('hidden');
+  if (!focusSq) renderDetail();
+}
+
+function showTip(ev: PointerEvent, sq: string | null): void {
+  if (!sq || !analysis || analysis.fen !== currentFen()) {
+    tipEl.classList.add('hidden');
+    return;
+  }
+  const piece = analysis.pieces.find((p) => p.square === sq);
+  if (!piece) {
+    tipEl.classList.add('hidden');
+    return;
+  }
+  tipEl.innerHTML = `<b>${cap(pieceName(piece.type))} ${piece.square}</b><br>
+    Тактика ${piece.tactical} · ${dangerLevel(piece.tactical)}<br>
+    Стратегия ${piece.strategic} · ${dangerLevel(piece.strategic)}<br>
+    Защита ${piece.protection} · ${protectLevel(piece.protection)}`;
+  tipEl.classList.remove('hidden');
+  const pad = 14;
+  const rect = tipEl.getBoundingClientRect();
+  let x = ev.clientX + pad;
+  let y = ev.clientY + pad;
+  if (x + rect.width > window.innerWidth - 8) x = ev.clientX - rect.width - pad;
+  if (y + rect.height > window.innerHeight - 8) y = ev.clientY - rect.height - pad;
+  tipEl.style.left = `${Math.max(8, x)}px`;
+  tipEl.style.top = `${Math.max(8, y)}px`;
+}
+
+function tryMove(from: string, to: string): void {
+  const game = rebuild();
+  const moves = game.moves({ verbose: true }).filter((m) => m.from === from && m.to === to);
+  if (!moves.length) return;
+  if (moves.some((m) => m.promotion)) {
+    const piece = game.get(from as Square);
+    promo = { from, to, color: piece?.color ?? 'w' };
+    openPromo();
+    return;
+  }
+  commit(from, to);
+}
+
+function openPromo(): void {
+  promoPieces.replaceChildren();
+  if (!promo) return;
+  for (const type of ['q', 'r', 'b', 'n']) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.innerHTML = pieceSvg(type, promo.color);
+    b.setAttribute('aria-label', pieceName(type));
+    b.addEventListener('click', () => {
+      const pending = promo;
+      promo = null;
+      promoEl.classList.add('hidden');
+      if (pending) commit(pending.from, pending.to, type);
+    });
+    promoPieces.append(b);
+  }
+  promoEl.classList.remove('hidden');
+  promoEl.onclick = (ev) => {
+    if (ev.target === promoEl) {
+      promo = null;
+      promoEl.classList.add('hidden');
+    }
+  };
+}
+
+function commit(from: string, to: string, promotion?: string): void {
+  const game = rebuild();
+  const mv = game.move({
+    from: from as Square,
+    to: to as Square,
+    promotion,
+  });
+  if (!mv) return;
+  line = line.slice(0, cursor);
+  line.push({
+    san: mv.san,
+    from,
+    to,
+    promotion: mv.promotion,
+    fen: game.fen(),
+  });
+  cursor = line.length;
+  selected = null;
+  focusSq = to;
+  renderAll();
+}
+
+boot();
