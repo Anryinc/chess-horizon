@@ -506,6 +506,9 @@ select {
 
 #quiz-toggle { flex: none; }
 
+.quiz-level { margin-top: 0.75rem; }
+.quiz-level button { min-width: 0; }
+
 .quiz-score {
   margin: 0.75rem 0 0.2rem;
   font-variant-numeric: tabular-nums;

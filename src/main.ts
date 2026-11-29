@@ -11,7 +11,8 @@ import {
   sanToRussian,
   sideName,
 } from './notation.ts';
-import { PRESETS, QUIZ_SET, presetById } from './presets.ts';
+import { KIDS_SET, PRESETS, QUIZ_SET, presetById } from './presets.ts';
+import { listKidsQuestions } from './quiz/kids.ts';
 import { gradeGuesses, listQuestions, type Grade, type ThreatQuestion, type ThreatSource } from './quiz/threats.ts';
 
 interface Hist {
@@ -87,17 +88,41 @@ let quizOn = false;
 let quizScore = 0;
 let quizStreak = 0;
 let puzzleCursor = 0;
+let kidsCursor = 0;
 let preferTarget: string | null = null;
 let lastQuizTarget: string | null = null;
+
+type QuizLevel = 'kids' | 'normal';
+
+const QUIZ_LEVEL_KEY = 'horizon.quiz.level';
+let quizLevel: QuizLevel = readQuizLevel();
 
 interface QuizRound {
   fen: string;
   horizon: number;
+  level: QuizLevel;
   pool: ThreatQuestion[];
   index: number;
   guesses: Set<string>;
   checked: boolean;
   grade: Grade | null;
+  hinted: boolean;
+}
+
+function readQuizLevel(): QuizLevel {
+  try {
+    return localStorage.getItem(QUIZ_LEVEL_KEY) === 'kids' ? 'kids' : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
+
+function writeQuizLevel(level: QuizLevel): void {
+  try {
+    localStorage.setItem(QUIZ_LEVEL_KEY, level);
+  } catch {
+    /* private mode */
+  }
 }
 
 let round: QuizRound | null = null;
@@ -912,28 +937,38 @@ const PLAY_HINT =
   'Клик или перетаскивание — ход. Наведите на фигуру или щёлкните её: справа разложатся тактика, стратегия и защита.';
 const QUIZ_HINT =
   'Нажимайте фигуры соперника — это ответы. Фигура с меткой «цель» под угрозой. Затем нажмите «Проверить».';
+const KIDS_HINT =
+  'Нажми фигуры, которые могут съесть цель. Потом «Проверить». «Подсказка» рисует стрелки.';
 
 function syncQuiz(): void {
   document.body.classList.toggle('quiz-on', quizOn);
   quizToggle.setAttribute('aria-pressed', quizOn ? 'true' : 'false');
   quizPanel.hidden = !quizOn;
-  boardHint.textContent = quizOn ? QUIZ_HINT : PLAY_HINT;
+  boardHint.textContent = quizOn ? (quizLevel === 'kids' ? KIDS_HINT : QUIZ_HINT) : PLAY_HINT;
   if (!quizOn) {
     round = null;
     clearArrows();
     return;
   }
   const fen = currentFen();
-  if (!round || round.fen !== fen || round.horizon !== horizon) {
+  const stale =
+    !round ||
+    round.fen !== fen ||
+    round.level !== quizLevel ||
+    (quizLevel === 'normal' && round.horizon !== horizon);
+  if (stale) {
     const prefer = preferTarget ?? PRESETS.find((p) => p.fen === fen)?.focus ?? null;
+    const avoid = { avoid: lastQuizTarget };
     round = {
       fen,
       horizon,
-      pool: listQuestions(fen, horizon, prefer, { avoid: lastQuizTarget }),
+      level: quizLevel,
+      pool: quizLevel === 'kids' ? listKidsQuestions(fen, prefer, avoid) : listQuestions(fen, horizon, prefer, avoid),
       index: 0,
       guesses: new Set(),
       checked: false,
       grade: null,
+      hinted: false,
     };
     preferTarget = null;
   }
@@ -943,55 +978,113 @@ function syncQuiz(): void {
 function renderQuiz(): void {
   quizPanel.replaceChildren();
   if (!round) return;
+  appendLevelSwitch(quizPanel);
   quizPanel.append(para('quiz-score', `Счёт ${quizScore} · серия ${quizStreak}`));
+  const kids = round.level === 'kids';
   const q = round.pool[round.index];
   if (!q) {
-    quizPanel.append(para('quiz-ask', 'В этой позиции в выбранном горизонте нет фигуры под угрозой.'));
+    quizPanel.append(para('quiz-ask', kids ? 'Здесь некого съесть.' : 'В этой позиции в выбранном горизонте нет фигуры под угрозой.'));
     quizPanel.append(para(
       'note',
-      'Нет ни прямого удара, ни вилки, связки, линейного удара, вскрытой атаки или матовой сети.',
+      kids
+        ? 'Нет пешки или фигуры без защиты, которую можно взять сразу.'
+        : 'Нет ни прямого удара, ни вилки, связки, линейного удара, вскрытой атаки или матовой сети.',
     ));
     const actions = document.createElement('div');
     actions.className = 'quiz-actions';
-    actions.append(actionButton('Задача из сборника', loadQuizPuzzle));
+    actions.append(actionButton(kids ? 'Давай задачу' : 'Задача из сборника', loadQuizPuzzle));
     quizPanel.append(actions);
     return;
   }
   lastQuizTarget = q.target;
-  quizPanel.append(para('quiz-ask', 'Какие фигуры угрожают этой фигуре?'));
+  quizPanel.append(para('quiz-ask', kids ? 'Кто может съесть эту фигуру?' : 'Какие фигуры угрожают этой фигуре?'));
   quizPanel.append(para('quiz-target-name', `${pieceHeading(q.targetType, q.targetColor)} ${q.target}`));
   const note = round.checked
-    ? 'Зелёным отмечены верные фигуры, красным — лишние, жёлтой рамкой — пропущенные. Сплошная стрелка бьёт сейчас, пунктир — угроза внутри горизонта.'
-    : `Отмечено: ${round.guesses.size}. Можно выбрать несколько фигур соперника.`;
+    ? kids
+      ? 'Зелёным отмечены те, кто правда может съесть. Красным — лишние. Жёлтым — кого пропустили. Стрелка показывает, кто бьёт.'
+      : 'Зелёным отмечены верные фигуры, красным — лишние, жёлтой рамкой — пропущенные. Сплошная стрелка бьёт сейчас, пунктир — угроза внутри горизонта.'
+    : round.hinted
+      ? 'Стрелки показывают, кто может съесть. Нажми эти фигуры и потом «Проверить».'
+      : kids
+        ? `Отмечено: ${round.guesses.size}. Можно выбрать несколько фигур.`
+        : `Отмечено: ${round.guesses.size}. Можно выбрать несколько фигур соперника.`;
   quizPanel.append(para('note', note));
   const actions = document.createElement('div');
   actions.className = 'quiz-actions';
   const checkBtn = actionButton('Проверить', gradeRound);
   checkBtn.disabled = round.checked;
-  actions.append(checkBtn, actionButton('Следующий вопрос', quizNext));
+  actions.append(checkBtn);
+  if (kids) {
+    const hintBtn = actionButton('Подсказка', showHint);
+    hintBtn.disabled = round.checked || round.hinted;
+    actions.append(hintBtn);
+  }
+  actions.append(actionButton(kids ? 'Дальше' : 'Следующий вопрос', quizNext));
   quizPanel.append(actions);
   if (!round.checked || !round.grade) return;
   const g = round.grade;
   quizPanel.append(para(
     g.perfect ? 'quiz-summary ok' : 'quiz-summary bad',
-    g.perfect ? 'Верно. Все угрозы найдены.' : `Угадано ${g.correct.length} из ${q.sources.length}.`,
+    kids
+      ? g.perfect
+        ? 'Молодец!'
+        : 'Почти! Вот кто может её съесть.'
+      : g.perfect
+        ? 'Верно. Все угрозы найдены.'
+        : `Угадано ${g.correct.length} из ${q.sources.length}.`,
   ));
   const list = document.createElement('ul');
   list.className = 'quiz-result';
   const game = rebuild();
   for (const src of q.sources) {
     const hit = g.correct.includes(src.square);
-    list.append(para('li', `${sourceText(src)}${hit ? '' : ' · пропущено'}`));
+    const line = kids ? kidsSourceText(src, hit) : `${sourceText(src)}${hit ? '' : ' · пропущено'}`;
+    list.append(para('li', line));
     list.lastElementChild!.classList.add(hit ? 'ok' : 'miss');
   }
   for (const sq of g.wrong) {
     const piece = game.get(sq as Square);
     const name = piece ? `${cap(pieceName(piece.type))} ${sq}` : sq;
-    const li = para('li', `${name} — не угрожает`);
+    const li = para('li', kids ? `${name} её не ест` : `${name} — не угрожает`);
     li.classList.add('bad');
     list.append(li);
   }
   quizPanel.append(list);
+}
+
+function appendLevelSwitch(parent: HTMLElement): void {
+  const seg = document.createElement('div');
+  seg.className = 'seg quiz-level';
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Сложность викторины');
+  for (const item of [
+    { id: 'kids' as const, label: 'Детский' },
+    { id: 'normal' as const, label: 'Обычный' },
+  ]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = item.label;
+    btn.dataset.id = item.id;
+    btn.setAttribute('aria-pressed', quizLevel === item.id ? 'true' : 'false');
+    btn.addEventListener('click', () => setQuizLevel(item.id));
+    seg.append(btn);
+  }
+  parent.append(seg);
+}
+
+function setQuizLevel(level: QuizLevel): void {
+  if (quizLevel === level) return;
+  quizLevel = level;
+  writeQuizLevel(level);
+  round = null;
+  renderAll();
+}
+
+function showHint(): void {
+  if (!round || round.level !== 'kids' || round.checked || round.hinted) return;
+  round.hinted = true;
+  renderQuiz();
+  paintOverlays();
 }
 
 function guessSquare(sq: string): void {
@@ -1029,6 +1122,7 @@ function quizNext(): void {
     round.guesses = new Set();
     round.checked = false;
     round.grade = null;
+    round.hinted = false;
     renderQuiz();
     paintOverlays();
     return;
@@ -1037,12 +1131,16 @@ function quizNext(): void {
 }
 
 function loadQuizPuzzle(): void {
+  const set = quizLevel === 'kids' ? KIDS_SET : QUIZ_SET;
   const fen = currentFen();
-  for (let i = 0; i < QUIZ_SET.length; i++) {
-    const item = QUIZ_SET[(puzzleCursor + i) % QUIZ_SET.length];
+  const cursor = quizLevel === 'kids' ? kidsCursor : puzzleCursor;
+  for (let i = 0; i < set.length; i++) {
+    const item = set[(cursor + i) % set.length];
     const preset = presetById(item.id);
     if (preset.fen === fen) continue;
-    puzzleCursor = (puzzleCursor + i + 1) % QUIZ_SET.length;
+    const next = (cursor + i + 1) % set.length;
+    if (quizLevel === 'kids') kidsCursor = next;
+    else puzzleCursor = next;
     preferTarget = item.target;
     loadPreset(item.id);
     return;
@@ -1072,7 +1170,7 @@ function paintQuizBoard(): void {
     else if (grade.wrong.includes(name)) cell.classList.add('q-bad');
     else if (grade.missed.includes(name)) cell.classList.add('q-miss');
   }
-  if (q && grade) drawArrows(q);
+  if (q && (grade || (round?.level === 'kids' && round.hinted))) drawArrows(q, grade ? 'grade' : 'hint');
   else clearArrows();
   if (analysis && analysis.fen === currentFen()) {
     const pct = winPercent(analysis.evalCp);
@@ -1087,9 +1185,10 @@ function clearQuizMarks(): void {
   clearArrows();
 }
 
-function drawArrows(q: ThreatQuestion): void {
+function drawArrows(q: ThreatQuestion, tone: 'grade' | 'hint'): void {
   clearArrows();
   const end = centerOf(q.target);
+  const kids = round?.level === 'kids';
   for (const src of q.sources) {
     const start = centerOf(src.square);
     const dx = end.x - start.x;
@@ -1098,22 +1197,28 @@ function drawArrows(q: ThreatQuestion): void {
     const ux = dx / len;
     const uy = dy / len;
     const pad = 0.42;
+    const soon = !kids && tone === 'grade' && !src.immediate;
+    const color = tone === 'hint' ? '#f0c14a' : soon ? '#fbbf24' : '#4ade80';
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     line.setAttribute('x1', (start.x + ux * pad).toFixed(3));
     line.setAttribute('y1', (start.y + uy * pad).toFixed(3));
     line.setAttribute('x2', (end.x - ux * pad).toFixed(3));
     line.setAttribute('y2', (end.y - uy * pad).toFixed(3));
-    line.setAttribute('stroke', src.immediate ? '#4ade80' : '#fbbf24');
+    line.setAttribute('stroke', color);
     line.setAttribute('stroke-width', '0.08');
     line.setAttribute('stroke-linecap', 'round');
-    if (!src.immediate) line.setAttribute('stroke-dasharray', '0.16 0.12');
-    line.setAttribute('marker-end', src.immediate ? 'url(#quiz-arrow-now)' : 'url(#quiz-arrow-soon)');
+    if (soon) line.setAttribute('stroke-dasharray', '0.16 0.12');
+    line.setAttribute('marker-end', soon ? 'url(#quiz-arrow-soon)' : tone === 'hint' ? 'url(#quiz-arrow-hint)' : 'url(#quiz-arrow-now)');
     arrows.append(line);
   }
 }
 
 function clearArrows(): void {
-  arrows.replaceChildren(arrowMarker('quiz-arrow-now', '#4ade80'), arrowMarker('quiz-arrow-soon', '#fbbf24'));
+  arrows.replaceChildren(
+    arrowMarker('quiz-arrow-now', '#4ade80'),
+    arrowMarker('quiz-arrow-soon', '#fbbf24'),
+    arrowMarker('quiz-arrow-hint', '#f0c14a'),
+  );
 }
 
 function arrowMarker(id: string, color: string): SVGDefsElement {
@@ -1145,6 +1250,11 @@ function centerOf(sq: string): { x: number; y: number } {
 function sourceText(src: ThreatSource): string {
   const when = src.immediate ? 'бьёт сейчас' : 'в горизонте';
   return `${cap(pieceName(src.type))} ${src.square} — ${src.reason}, ${when}`;
+}
+
+function kidsSourceText(src: ThreatSource, hit: boolean): string {
+  const name = `${cap(pieceName(src.type))} ${src.square}`;
+  return hit ? `${name} может её съесть` : `${name} тоже может её съесть`;
 }
 
 function pieceHeading(type: string, color: 'w' | 'b'): string {
