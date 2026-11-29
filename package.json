@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "tsx tests/check.ts"
+    "test": "tsx tests/check.ts && tsx tests/quiz.ts"
   },
   "devDependencies": {
     "tsx": "^4.23.15",

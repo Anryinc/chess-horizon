@@ -69,6 +69,52 @@ export const PRESETS: Preset[] = [
     fen: 'k7/8/1Q6/8/8/8/8/7K b - - 0 1',
     focus: 'a8',
   },
+  {
+    id: 'discovery',
+    name: 'Вскрытая атака',
+    fen: '4k3/8/8/8/8/8/4B3/4R2K w - - 0 1',
+    focus: 'e8',
+  },
+  {
+    id: 'fork-soon',
+    name: 'Вилка в один ход',
+    fen: 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1',
+    focus: 'a8',
+  },
+  {
+    id: 'fork-two',
+    name: 'Вилка в два хода',
+    fen: 'r3k3/8/8/8/8/2N5/8/4K3 w - - 0 1',
+    focus: 'a8',
+  },
+  {
+    id: 'double',
+    name: 'Два удара',
+    fen: '4k3/8/8/3q4/2P5/2N5/8/4K3 w - - 0 1',
+    focus: 'd5',
+  },
+  {
+    id: 'backrank',
+    name: 'Мат по последней горизонтали',
+    fen: '6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1',
+    focus: 'g8',
+  },
+];
+
+/** Tactical positions the quiz can open when the live game has nobody under threat. */
+export const QUIZ_SET: { id: string; target: string }[] = [
+  { id: 'fork', target: 'a8' },
+  { id: 'pin', target: 'e4' },
+  { id: 'skewer', target: 'e8' },
+  { id: 'discovery', target: 'e8' },
+  { id: 'fork-soon', target: 'a8' },
+  { id: 'fork-two', target: 'a8' },
+  { id: 'double', target: 'd5' },
+  { id: 'queen', target: 'd5' },
+  { id: 'mate', target: 'e8' },
+  { id: 'threat', target: 'e8' },
+  { id: 'backrank', target: 'g8' },
+  { id: 'ep', target: 'd5' },
 ];
 
 export function presetById(id: string | null): Preset {
