@@ -135,7 +135,7 @@ SEE здесь — материальный итог серии взятий н�
 
 ## Фигуры
 
-На доске набор [Cburnett](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) (Colin M.L. Burnett) с Wikimedia Commons, лицензия [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Текст лицензии лежит рядом с файлами в `src/assets/pieces/LICENSE.txt`. Рисунок не перекрашивается: белые фигуры светлые с тёмным контуром и тёмными деталями, чёрные залиты чёрным, а глаз, грива, крест слона и линии короны остаются как в исходном SVG. Поэтому оба цвета различимы и на клетках доски, и поверх цветной подсветки.
+На доске набор [Cburnett](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) (Colin M.L. Burnett) с Wikimedia Commons, лицензия [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Текст лицензии лежит рядом с файлами в `src/assets/pieces/LICENSE.txt`. Каждая фигура — отдельная картинка SVG, а не разметка внутри страницы: так стили страницы и автотёмная тема Android не перекрашивают заливку. Белые фигуры светлые с тёмным контуром, чёрные залиты чёрным, глаз, грива и линии короны остаются как в исходном файле.
 
 ## Ограничения
 

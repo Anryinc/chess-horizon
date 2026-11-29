@@ -1,8 +1,8 @@
 /**
  * Cburnett piece set (Wikimedia Commons, CC BY-SA 3.0).
- * Fills and strokes are left exactly as drawn. The only markup change is one
- * HTML needs: XML self-closing tags are expanded, otherwise innerHTML nests
- * the eye, mane and crown inside the previous path and they never paint.
+ * Pieces are images, not inline SVG. Android auto-dark recolors inline
+ * fills (every black shape becomes white) and cannot restyle an <img>.
+ * The drawing itself is unchanged, including eyes, manes and crown lines.
  */
 import bB from './assets/pieces/bB.svg?raw';
 import bK from './assets/pieces/bK.svg?raw';
@@ -26,29 +26,28 @@ const SET: Record<string, Record<'w' | 'b', string>> = {
   k: { w: wK, b: bK },
 };
 
-const VOID_SHAPE = 'path|circle|rect|ellipse|polygon|polyline|line|use';
-
-function asPiece(raw: string, color: 'w' | 'b'): string {
+function svgDocument(raw: string): string {
   let svg = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   svg = svg.replace(/<\?xml[\s\S]*?\?>/gi, '').replace(/<!DOCTYPE[\s\S]*?>/gi, '').trim();
-  svg = svg.replace(
-    new RegExp(`<(${VOID_SHAPE})\\b([^>]*?)\\s*/>`, 'gi'),
-    '<$1$2></$1>',
-  );
   svg = svg.replace(/<svg\b([^>]*)>/i, (_match, attrs: string) => {
     const width = /width="([\d.]+)"/.exec(attrs)?.[1] ?? '45';
     const height = /height="([\d.]+)"/.exec(attrs)?.[1] ?? '45';
-    let rest = attrs.replace(/\s(?:width|height)="[^"]*"/g, '').replace(/\sclass="[^"]*"/g, '');
+    let rest = attrs;
+    if (!/\sxmlns=/.test(` ${rest}`)) rest += ' xmlns="http://www.w3.org/2000/svg"';
     if (!/\sviewBox=/.test(` ${rest}`)) rest += ` viewBox="0 0 ${width} ${height}"`;
-    const tone = color === 'b' ? 'is-black' : 'is-white';
-    return `<svg class="piece-svg ${tone}"${rest}>`;
+    return `<svg${rest}><style>svg{color-scheme:light only}</style>`;
   });
   return svg;
 }
 
+function asImg(raw: string): string {
+  const href = `data:image/svg+xml,${encodeURIComponent(svgDocument(raw))}`;
+  return `<img class="piece-img" alt="" draggable="false" src="${href}">`;
+}
+
 const READY: Record<string, Record<'w' | 'b', string>> = {};
 for (const [type, colors] of Object.entries(SET)) {
-  READY[type] = { w: asPiece(colors.w, 'w'), b: asPiece(colors.b, 'b') };
+  READY[type] = { w: asImg(colors.w), b: asImg(colors.b) };
 }
 
 export function pieceSvg(type: string, color: 'w' | 'b'): string {
